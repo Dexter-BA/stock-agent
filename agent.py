@@ -11,20 +11,30 @@ Pick one with AI_PROVIDER in config.py.
 
 import json
 import os
+import xml.etree.ElementTree as ET
+from datetime import datetime
+from urllib.parse import quote_plus
 
 import requests
 
 import config
+import market
 
 SYSTEM_PROMPT = """You are a careful market-monitoring analyst writing for a
 Nigerian retail investor who is learning. Your job:
 
 1. Read the indicator data provided (it is computed from real prices).
-2. Use web search to check recent news that could explain or affect the
-   moves (fund news, Nigerian macro/naira/CBN rates for NGX, Fed/US macro
-   for US ETFs). Keep searches focused.
-3. For EACH ticker give a signal: BUY, HOLD or SELL, plus a confidence
-   (Low / Medium / High).
+2. Use the RECENT HEADLINES provided (and web search, if you have it) to
+   explain what may be driving the moves: fund news, Nigerian macro
+   (naira, CBN rates) for NGX, Fed/US macro for US ETFs. Mention the
+   1-2 most relevant headlines by name. Don't invent news.
+3. For EACH ticker give:
+   - Short-term signal (weeks): BUY, HOLD or SELL + confidence
+     (Low / Medium / High), from the trend indicators.
+   - Long-term note (years): one sentence. For broad index funds like
+     S&P 500 ETFs, a short-term downtrend is not on its own a reason for
+     a long-term investor to sell; say how the dip looks to a regular
+     monthly buyer.
 
 Rules:
 - Base every claim on the numbers given or on news you found. Quote the
@@ -33,9 +43,11 @@ Rules:
 - If enough_history_for_signals is false, the signal must be
   "HOLD - insufficient data" with Low confidence.
 - Note liquidity risk for thinly traded NGX funds.
+- If session_in_progress is true, prices are mid-day and today's volume
+  is incomplete: don't treat low volume as weak interest.
 - Never promise returns. Be plain about uncertainty.
 - Write plain text for Telegram/email: short sections, no markdown tables,
-  no # headers, no ** bold. Keep it under 350 words.
+  no # headers, no ** bold. Keep it under 400 words.
 - End with exactly: "Signals are informational, not financial advice."
 """
 
@@ -48,10 +60,58 @@ TASKS = {
 }
 
 
+# Free news: Google News RSS feed, no key needed.
+NEWS_QUERIES = {
+    "MERGROWTH": "Nigerian stock market NGX",
+    "SPYM": "S&P 500 stock market",
+    "VOO": "S&P 500 stock market",
+}
+
+
+def fetch_headlines(symbols, per_query=5):
+    queries = []
+    for s in symbols:
+        q = NEWS_QUERIES.get(s, f"{s} ETF")
+        if q not in queries:
+            queries.append(q)
+    found = {}
+    for q in queries:
+        url = ("https://news.google.com/rss/search?q="
+               f"{quote_plus(q + ' when:7d')}&hl=en-NG&gl=NG&ceid=NG:en")
+        try:
+            r = requests.get(url, timeout=20,
+                             headers={"User-Agent": "Mozilla/5.0"})
+            r.raise_for_status()
+            items = ET.fromstring(r.content).findall(".//item")[:per_query]
+            found[q] = [f"{i.findtext('title')} ({i.findtext('pubDate', '')[:16]})"
+                        for i in items]
+        except Exception as e:
+            print(f"News fetch failed for '{q}': {e}")
+    return found
+
+
+def _symbols_in(data):
+    syms = []
+    for k, v in data.items():
+        if k in ("US", "NGX") and isinstance(v, dict):
+            syms += list(v)
+        elif k not in ("alert_reasons", "session_in_progress"):
+            syms.append(k)
+    return syms
+
+
 def write_report(kind, data):
     """kind: 'alert', 'us_close' or 'weekly'. data: dict of indicators."""
+    data = dict(data)
+    data["session_in_progress"] = {
+        "US": market.us_market_open_now(),
+        "NGX": market.ngx_market_open_now(),
+    }
+    headlines = fetch_headlines(_symbols_in(data))
     user_msg = (f"{TASKS[kind]}\n\nDATA:\n"
-                f"{json.dumps(data, indent=2, default=str)}")
+                f"{json.dumps(data, indent=2, default=str)}\n\n"
+                "RECENT HEADLINES (Google News, last 7 days):\n"
+                f"{json.dumps(headlines, indent=2) if headlines else 'none'}")
     if config.AI_PROVIDER == "claude":
         return _ask_claude(user_msg)
     return _ask_gemini(user_msg)
@@ -74,7 +134,7 @@ def _ask_gemini(user_msg):
             body["tools"] = [{"google_search": {}}]   # free news lookup
         else:
             body["contents"][0]["parts"][0]["text"] += (
-                "\n\n(No news search available this time; say so briefly.)")
+                "\n\n(No live web search this time; rely on the headlines given.)")
         try:
             r = requests.post(GEMINI_URL.format(model=model), json=body,
                               headers={"x-goog-api-key": key}, timeout=120)
