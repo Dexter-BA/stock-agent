@@ -1,0 +1,70 @@
+# The schedule. GitHub uses UTC time; Lagos (WAT) = UTC + 1.
+name: Stock agent
+
+on:
+  schedule:
+    - cron: "*/30 8-15 * * 1-5"   # NGX check: every 30 min, 9:00-16:30 WAT
+    - cron: "0 13-21 * * 1-5"     # US check: hourly (script skips if closed)
+    - cron: "30 21 * * 1-5"       # US close summary: 10:30 pm WAT
+    - cron: "0 7 * * 6"           # Weekly report: Saturday 8:00 am WAT
+  workflow_dispatch:              # lets you press "Run workflow" by hand
+    inputs:
+      job:
+        description: "Which job to run"
+        required: true
+        default: test
+        type: choice
+        options: [test, telegram-id, ngx-check, us-check, us-close, weekly]
+
+permissions:
+  contents: write   # needed to save price history back to the repo
+
+concurrency:
+  group: stock-agent
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Pick job
+        id: pick
+        run: |
+          case "${{ github.event.schedule }}" in
+            "*/30 8-15 * * 1-5") JOB=ngx-check ;;
+            "0 13-21 * * 1-5")   JOB=us-check ;;
+            "30 21 * * 1-5")     JOB=us-close ;;
+            "0 7 * * 6")         JOB=weekly ;;
+            *)                   JOB="${{ inputs.job }}" ;;
+          esac
+          echo "job=$JOB" >> "$GITHUB_OUTPUT"
+
+      - name: Run agent
+        run: python main.py ${{ steps.pick.outputs.job }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          NGX_API_KEY: ${{ secrets.NGX_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+
+      - name: Save price history
+        if: always()
+        run: |
+          git config user.name "stock-agent"
+          git config user.email "stock-agent@users.noreply.github.com"
+          mkdir -p data
+          git add data/
+          git diff --cached --quiet || (git commit -m "Update market data" && git push)
