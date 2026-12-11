@@ -43,6 +43,12 @@ Rules:
 - If enough_history_for_signals is false, the signal must be
   "HOLD - insufficient data" with Low confidence.
 - Note liquidity risk for thinly traded NGX funds.
+- Confidence: use High only when trend, momentum and news all point the
+  same way AND nothing argues against it. RSI below 40 or above 60 near
+  the edges, a fresh price bounce, or mixed news means Medium at most.
+- SPYM and VOO track the same index: give one shared analysis for both,
+  then a one-line note on how they differ (share price, fee).
+- Treat headlines as context, not proof: say "may reflect", not "due to".
 - If session_in_progress is true, prices are mid-day and today's volume
   is incomplete: don't treat low volume as weak interest.
 - Never promise returns. Be plain about uncertainty.
