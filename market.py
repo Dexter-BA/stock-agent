@@ -8,6 +8,7 @@ MARKET DATA + ANALYSIS
 4. indicators()        -> moving averages, RSI, % changes, volume ratio
 """
 
+import json
 import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -43,6 +44,40 @@ def _to_float(x):
 
 
 # ---------------------------------------------------------------- NGX
+SYMBOL_KEYS = ("symbol", "ticker", "code", "security", "name")
+
+
+def _find_rows(obj):
+    """APIs wrap their data in different ways ({"data": [...]},
+    {"data": {"etfs": [...]}}, {"MERGROWTH": {...}}). Walk through the
+    whole response and collect every item that looks like a security."""
+    rows = []
+    if isinstance(obj, list):
+        for item in obj:
+            rows += _find_rows(item)
+    elif isinstance(obj, dict):
+        if any(k in obj for k in SYMBOL_KEYS[:4]):
+            return [obj]
+        for key, value in obj.items():
+            if isinstance(value, dict) and not any(k in value for k in SYMBOL_KEYS[:4]) \
+                    and any(k in value for k in ("price", "current_price", "close")):
+                rows.append({**value, "symbol": key})   # keyed by symbol
+            else:
+                rows += _find_rows(value)
+    return rows
+
+
+def _shape(obj, depth=0):
+    """Short outline of a JSON response, for debugging."""
+    if depth > 3:
+        return "..."
+    if isinstance(obj, dict):
+        return {k: _shape(v, depth + 1) for k, v in list(obj.items())[:8]}
+    if isinstance(obj, list):
+        return [f"{len(obj)} items", _shape(obj[0], depth + 1)] if obj else []
+    return type(obj).__name__
+
+
 def fetch_ngx_quotes(symbols):
     """Ask the NGN Market API for all NGX ETFs, keep the ones we watch."""
     key = os.environ["NGX_API_KEY"]
@@ -51,15 +86,14 @@ def fetch_ngx_quotes(symbols):
     r.raise_for_status()
     payload = r.json()
 
-    # The list may be the whole response or sit under a key like "data".
-    rows = payload
-    if isinstance(payload, dict):
-        rows = _first(payload, "data", "etfs", "results", "items") or []
+    rows = _find_rows(payload)
+    print(f"NGX feed: {len(rows)} securities found")
 
     quotes = {}
     for row in rows:
-        sym = str(_first(row, "symbol", "ticker", "code") or "").upper()
-        if sym not in symbols:
+        raw = str(_first(row, *SYMBOL_KEYS) or "").upper().replace(" ", "")
+        sym = next((t for t in symbols if raw == t or raw.startswith(t)), None)
+        if sym is None:
             continue
         price = _to_float(_first(row, "current_price", "price", "last_price",
                                  "close", "last"))
@@ -80,7 +114,11 @@ def fetch_ngx_quotes(symbols):
     missing = set(symbols) - set(quotes)
     if missing:
         print(f"WARNING: not found in NGX feed: {missing}")
-        print("First row received, for debugging:", rows[:1])
+        # Show the shape of the data so the field names can be fixed.
+        print("Response shape:", _shape(payload))
+        print("Sample rows:", json.dumps(rows[:2], default=str)[:800])
+        print("Symbols seen:", sorted({str(_first(r, *SYMBOL_KEYS))
+                                       for r in rows})[:60])
     return quotes
 
 
