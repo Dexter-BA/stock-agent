@@ -3,10 +3,10 @@ name: Stock agent
 
 on:
   schedule:
-    - cron: "*/30 8-15 * * 1-5"   # NGX check: every 30 min, 9:00-16:30 WAT
-    - cron: "0 13-21 * * 1-5"     # US check: hourly (script skips if closed)
-    - cron: "30 21 * * 1-5"       # US close summary: 10:30 pm WAT
-    - cron: "0 7 * * 6"           # Weekly report: Saturday 8:00 am WAT
+    - cron: "7,37 8-15 * * 1-5"   # NGX check: every 30 min (9:07, 9:37...)
+    - cron: "17 13-21 * * 1-5"    # US check: hourly at :17
+    - cron: "43 21 * * 1-5"       # US close summary: 10:43 pm WAT
+    - cron: "13 7 * * 6"          # Weekly report: Saturday 8:13 am WAT
   workflow_dispatch:              # lets you press "Run workflow" by hand
     inputs:
       job:
@@ -41,10 +41,10 @@ jobs:
         id: pick
         run: |
           case "${{ github.event.schedule }}" in
-            "*/30 8-15 * * 1-5") JOB=ngx-check ;;
-            "0 13-21 * * 1-5")   JOB=us-check ;;
-            "30 21 * * 1-5")     JOB=us-close ;;
-            "0 7 * * 6")         JOB=weekly ;;
+            "7,37 8-15 * * 1-5") JOB=ngx-check ;;
+            "17 13-21 * * 1-5")  JOB=us-check ;;
+            "43 21 * * 1-5")     JOB=us-close ;;
+            "13 7 * * 6")        JOB=weekly ;;
             *)                   JOB="${{ inputs.job }}" ;;
           esac
           echo "job=$JOB" >> "$GITHUB_OUTPUT"
