@@ -4,5 +4,17 @@
     "alerted_level": 0.0,
     "volume_alerted": false,
     "last_price": 118.01
+  },
+  "SPYM": {
+    "date": "2026-12-17",
+    "alerted_level": 3.13,
+    "volume_alerted": false,
+    "last_price": 84.15
+  },
+  "VOO": {
+    "date": "2026-12-17",
+    "alerted_level": 3.1,
+    "volume_alerted": false,
+    "last_price": 659.68
   }
 }
