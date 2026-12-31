@@ -6,15 +6,15 @@
     "last_price": 117.0
   },
   "SPYM": {
-    "date": "2026-12-30",
+    "date": "2026-12-31",
     "alerted_level": 0.0,
     "volume_alerted": false,
-    "last_price": 85.6832
+    "last_price": 85.05
   },
   "VOO": {
-    "date": "2026-12-30",
+    "date": "2026-12-31",
     "alerted_level": 0.0,
     "volume_alerted": false,
-    "last_price": 669.715
+    "last_price": 664.6775
   }
 }
